@@ -468,6 +468,12 @@
           "no matches, not an error",
           "treat totalCount 0 as empty, not failure",
           "-"
+        ],
+        [
+          "400 on `!\"phrase\"`",
+          "the `!` + quotes combination is rejected by v2 topRequests",
+          "use quoted `\"phrase\"` for exact-phrase frequency; `!word` alone for a fixed word form",
+          "observed 2026-11-18, exhomebird SEO collection"
         ]
       ],
       "refs": [
