@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-18",
+  "updated": "2026-11-20",
   "statuses": [
     "live",
     "partial",
@@ -590,9 +590,11 @@
       "service": "Remote deploy to factory-vps",
       "status": "live",
       "mode": "deploy",
+      "contract_version": 2,
+      "initialized": "2026-11-17",
       "summary": "Per-repo deploy scripts over ssh/rsync with Caddy in front. Defines what is shared (host, key, ports, log paths) and what stays repo-local.",
       "consumers": [
-        "factory-system: vps.sh:25",
+        "factory-system: vps.sh:6-16,31 (reads VPS_HOST, VPS_USER, VPS_SSH_PORT, VPS_SSH_KEY)",
         "exhomebird: deploy/deploy.ps1",
         "AntiManager: site/deploy.ps1",
         "Proc_library: scripts/deploy_prod.sh:18"
@@ -600,11 +602,12 @@
       "auth": [
         "VPS_HOST",
         "VPS_USER",
+        "VPS_SSH_PORT",
         "VPS_SSH_KEY"
       ],
-      "auth_notes": "Key-based auth only. Scripts reference the host and key from env or their own config; the hub stores names, not values.",
+      "auth_notes": "Key-based auth only. Scripts reference the host, port and key from env or their own config; the hub stores names, not values. SSH listens on 2222 and refuses 22; the workstation identity comes from the ssh config, never from this repo. factory-system is the first adopter: vps.sh reads all four names and keeps the old endpoint as a fallback, so behaviour is unchanged when the env is empty. Proc_library and exhomebird still hardcode the endpoint or use the ssh alias factory-vps; AntiManager reads REMOTE_* from its own .env.",
       "endpoints": [
-        "ssh <user>@<host> (systemd, docker compose)",
+        "ssh -p <port> <user>@<host> (systemd, docker compose); port 2222, not 22",
         "rsync -az --delete (release artifacts)",
         "Caddy reverse proxy config on the host"
       ],
@@ -616,8 +619,11 @@
       "gotchas": [
         "Some deploys copy files, others rebuild containers; the script is the contract, not a shared helper",
         "Windows line endings in .sh break remote execution; keep LF",
-        "The host may be reachable only through the local tunnel: check connectivity before a deploy"
+        "The host may be reachable only through the local tunnel: check connectivity before a deploy",
+        "Access facts observed 2026-11-20: 5.129.221.85 answers on 2222 and refuses 22; the alias factory-vps in ~/.ssh/config resolves the user, port and key",
+        "A smoke without -p 2222 fails even when the host and user are correct"
       ],
+      "verify_note": "\n`-Live` resolves each name from the Process env first, then the User env, and targets the documented SSH port. Port 22 is closed: a missing `VPS_SSH_PORT` fails the smoke.\n",
       "failures": [
         [
           "Permission denied (publickey)",
@@ -650,11 +656,40 @@
         "Proc_library/scripts/deploy_prod.sh:1-30",
         "PROJECTS_INDEX.md:51-57 (port blocks)"
       ],
-      "smoke": "if (-not $env:VPS_HOST) { throw 'no host' }; ssh -o BatchMode=yes -o ConnectTimeout=10 ($env:VPS_USER + '@' + $env:VPS_HOST) 'echo ok'",
+      "smoke": "$vpsHost = Get-HubEnv 'VPS_HOST'\n$vpsUser = Get-HubEnv 'VPS_USER'\n$vpsPort = Get-HubEnv 'VPS_SSH_PORT'\n$vpsKey = Get-HubEnv 'VPS_SSH_KEY'\nif (-not $vpsHost -or -not $vpsUser) { throw 'no host or user' }\n$sshArgs = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10')\nif ($vpsPort) { $sshArgs += @('-p', $vpsPort) }\nif ($vpsKey) { $sshArgs += @('-i', $vpsKey) }\n& ssh @sshArgs ($vpsUser + '@' + $vpsHost) 'echo ok'\nif ($LASTEXITCODE -ne 0) { throw ('ssh exit ' + $LASTEXITCODE) }",
       "evals": [
-        "verify.ps1 -Offline exits 0",
-        "verify.ps1 -Live returns ok over ssh",
-        "a repo deploy script references env names documented here"
+        "verify.ps1 -Offline exits 0 with READY: yes when the four env names are set",
+        "verify.ps1 -Live returns EVIDENCE: ok over ssh on port 2222",
+        "verify.ps1 -Offline -EnvSource Process with no process env exits 1 (live must not outrun configuration)",
+        "scripts/selfcheck.ps1 holds harness invariants",
+        "the generator drift gate reports 0 drift"
+      ],
+      "eval_rows": [
+        {
+          "task": "`-Offline` with the four User-env names set prints `READY: yes`",
+          "grader": "`pwsh -NoProfile -File scripts/verify.ps1 -Offline`",
+          "expected": "exit 0 and `STATUS: OK (offline)`"
+        },
+        {
+          "task": "`-Live` reaches the VPS over ssh on port 2222",
+          "grader": "`pwsh -NoProfile -File scripts/verify.ps1 -Live`",
+          "expected": "exit 0, `EVIDENCE: ok`, `STATUS: OK (live)`"
+        },
+        {
+          "task": "with no process env, `-Offline -EnvSource Process` refuses a live hub",
+          "grader": "`pwsh -NoProfile -File scripts/verify.ps1 -Offline -EnvSource Process`",
+          "expected": "exit 1 and `STATUS: FAIL (state.json says live but env is missing`"
+        },
+        {
+          "task": "harness invariants hold (autoload, skill, failure matrix, secrets, encoding, state)",
+          "grader": "`pwsh -NoProfile -File scripts/selfcheck.ps1`",
+          "expected": "exit 0 and `SELFCHECK: OK`"
+        },
+        {
+          "task": "the generated files match the registry",
+          "grader": "`python -X utf8 C:\\Work\\Python\\harness-playbook\\scripts\\new_integration_hub.py --only vps-deploy --check`",
+          "expected": "`integration-vps-deploy: 0 drift`"
+        }
       ]
     },
     {
