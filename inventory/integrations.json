@@ -308,11 +308,11 @@
       "slug": "yandex-direct",
       "title": "Yandex Direct",
       "service": "Yandex Direct API v5 (JSON) and v501 (Unified campaigns, responsive ads)",
-      "status": "blocked",
+      "status": "partial",
       "contract_version": 2,
       "initialized": "2026-11-17",
       "mode": "read + write (gated)",
-      "summary": "Campaign management contract for Direct API v5/v501, held blocked until OAuth app + approved API application exist. Sandbox first; live writes only with explicit confirmation and read-only default.",
+      "summary": "Campaign management contract for Direct API v5/v501. OAuth app and API access are approved; `verify.ps1 -Live` lists live campaigns. Sandbox first; live writes only with explicit confirmation and read-only default.",
       "consumers": [
         "none yet (planned: marketing/PPC workflows, AntiManager and linear-tech landing campaigns)"
       ],
@@ -399,7 +399,7 @@
         {
           "task": "`-Live` lists campaigns on the selected host",
           "grader": "`pwsh -NoProfile -File scripts/verify.ps1 -Live`",
-          "expected": "exit 0 with one `campaigns:` line, or exit 2 with `API-ERROR: 58` while the access request is pending"
+          "expected": "exit 0 and one `campaigns:` line"
         },
         {
           "task": "a mutation call without confirm is refused",
